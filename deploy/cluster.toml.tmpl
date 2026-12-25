@@ -1,0 +1,75 @@
+# Virtax 2-Node Cluster Template for vx-pack Hackathon Demo
+# Fill NODE1_IP / NODE2_IP (and SHARED_NVME_* or GCS/S3 pool), then run ./deploy/setup-cluster.sh
+
+[release]
+url = "https://storage.googleapis.com/virtax-releases"
+version = "latest"
+
+[cluster]
+name_servers = ["1.1.1.1", "8.8.8.8"]
+move_still = 0.05
+move_still_at_most = 1
+
+[[cluster.ranges]]
+name = "ports"
+use = "ports"
+blocks = ["__NODE1_PUBLIC_IP__/32"]
+only = [{ from = 30000, to = 32767 }]
+
+[[cluster.ranges]]
+name = "hosts"
+use = "hosts"
+blocks = ["__NODE1_PUBLIC_IP__/32"]
+
+# Deploy vx-pack-agent across every worker as a native Virtax Host Service
+# (build & push image with: docker build -f Dockerfile.agent -t <registry>/vx-pack-agent:latest .)
+# [[cluster.host_services]]
+# name = "vx-pack-agent"
+# at = "10.64.0.10"
+# image = "ghcr.io/koredeve/vx-pack-agent:latest"
+# args = ["dist/cli.js", "agent", "--host-service"]
+
+[cluster.worker]
+outside = "__WAN_IFACE__"
+overcommit = 2.0
+put_away = { file = "/var/lib/virtax/put-away", size = "32GiB" }
+
+[cluster.worker.storage]
+local = "/var/lib/virtax/storage"
+
+# Replace with your NVMe-oF TCP target or S3/GCS shared pool for 2-worker live migration:
+# [cluster.worker.storage.target]
+# subsystem = "nqn.2026-12.boxd:virtax-pool"
+# addresses = ["__NVME_TARGET_IP__"]
+# port = 4420
+# [cluster.worker.storage.pools.main]
+# nguid = "__POOL_NGUID__"
+
+[[control]]
+name = "ctl-0"
+ssh = "__SSH_USER__@__NODE1_IP__"
+at = "__NODE1_PRIVATE_IP__"
+
+[[worker]]
+name = "worker-1"
+ssh = "__SSH_USER__@__NODE1_IP__"
+at = "__NODE1_PRIVATE_IP__"
+spare = 2
+[worker.storage.target]
+host_nqn = "nqn.2014-08.virtax:worker-1"
+host_id = "11111111-1111-4000-8000-000000000001"
+
+[[worker]]
+name = "worker-2"
+ssh = "__SSH_USER__@__NODE2_IP__"
+at = "__NODE2_PRIVATE_IP__"
+spare = 2
+[worker.storage.target]
+host_nqn = "nqn.2014-08.virtax:worker-2"
+host_id = "22222222-2222-4000-8000-000000000002"
+
+[[ingress]]
+name = "ingress-0"
+ssh = "__SSH_USER__@__NODE1_IP__"
+at = "__NODE1_PRIVATE_IP__"
+addresses = ["__NODE1_PUBLIC_IP__"]

@@ -1,0 +1,28 @@
+{
+  "name": "vx-pack",
+  "version": "0.1.0",
+  "description": "CoW-Memory Affinity Placement, Selective Point Pinning & Live-Migration Defragmentation Engine for Virtax",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "vx-pack": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dev": "node --import tsx src/cli.ts",
+    "cli": "node dist/cli.js"
+  },
+  "dependencies": {
+    "virtax": "^0.1.21"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "title": "vx-pack · Virtax CoW Memory Sharing & Affinity",
+  "uid": "vx-pack-cow",
+  "tags": ["virtax", "vx-pack", "cow"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "CoW Physical RAM Saved (RSS - PSS)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "sum(vxpack_worker_cow_savings_bytes)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Cluster CoW Sharing Ratio",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "sum(vxpack_worker_vmm_rss_bytes) / clamp_min(sum(vxpack_worker_vmm_pss_bytes), 1)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "VMM Virtual RSS vs Physical PSS per Worker",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "vxpack_worker_vmm_rss_bytes", "legendFormat": "RSS {{worker}}", "refId": "A" },
+        { "expr": "vxpack_worker_vmm_pss_bytes", "legendFormat": "PSS {{worker}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Per-VM Private Dirty RAM (Migration Copy Payload)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "topk(10, vxpack_machine_private_dirty_bytes)", "legendFormat": "{{machine}} ({{worker}})", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    }
+  ]
+}
