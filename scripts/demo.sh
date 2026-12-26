@@ -15,9 +15,10 @@ if [[ "$MODE" != "--sim" && "$MODE" != "--live" ]]; then
   exit 1
 fi
 
-FLAG=""
+HELD_MS=1500
 if [[ "$MODE" == "--sim" ]]; then
   FLAG="--sim"
+  HELD_MS=150
 fi
 
 echo "=== [1/5] Initial Cluster State (Stock Virtax Least-Given Placement) ==="
@@ -42,10 +43,15 @@ node dist/cli.js plan $FLAG
 sleep 1.5
 
 echo ""
-echo "=== [4/5] Applying Live Migrations (heldStill <= 150ms) + Selective Point Pins ==="
-node dist/cli.js apply $FLAG --held-still-ms 150
+echo "=== [4/5] Applying Live Migrations (heldStill <= ${HELD_MS}ms) + Selective Point Pins ==="
+node dist/cli.js apply $FLAG --held-still-ms "$HELD_MS"
 sleep 1.5
 
 echo ""
-echo "=== [5/5] Full Before/After Benchmark Summary ==="
-node dist/cli.js bench $FLAG
+if [[ "$MODE" == "--sim" ]]; then
+  echo "=== [5/5] Full Before/After Benchmark Summary ==="
+  node dist/cli.js bench --sim
+else
+  echo "=== [5/5] Post-Consolidation Cluster Status ==="
+  node dist/cli.js status
+fi

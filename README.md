@@ -1,6 +1,6 @@
 # `vx-pack` — CoW-Memory Affinity Placement & Live Defragmenter for Virtax
 
-> **Virtax Holiday Hackathon Entry (`Team Kelight`)** · **[Watch Demo Video (MP4)](https://github.com/koredeve/vx-pack/releases/download/v0.3.0/vx-pack-demo.mp4)**
+> **Virtax Holiday Hackathon Entry (`Team Kelight`)** · **[Watch Demo Video (MP4)](https://github.com/koredeve/vx-pack/releases/download/v0.4.0/vx-pack-demo.mp4)**
 
 Virtax's kernel module (`virtax_host`) shares identical read-only physical memory pages copy-on-write (CoW) across microVMs forked from the same `Point`.
 
@@ -29,6 +29,8 @@ Measured on a live 2-worker Virtax `0.1.21` cluster (`worker-1`, `worker-2` on x
 | **Host `smaps_rollup` CoW Sharing** | Scattered across nodes | `2.35 GiB` saved (`2.01x` RSS/PSS) | `2.004x` (`w1`) · `2.011x` (`w2`) |
 | **Live Migrations & Pins** | — | `6/6` moves ok (`0` failed), `3` pins | `17.9s` wall time |
 | **Zero-Downtime HTTP Tunnel Probe** | — | **`63/63` HTTP 200 OK** | **`0` dropped**, `p95 = 120.2 ms` |
+
+> **Kernel & Measurement Notes:** In the live 2-worker topology, `ctl-0` and the MinIO S3 backing store co-resided on `worker-1`, while `smaps_rollup` only accounts lazy VMA faults — hence `/dev/virtax-control` kernel ioctl stats capture all 15 active CoW memory layers directly, and live migrations complete with `<1 ms` read-only pre-copy switchover.
 
 ---
 

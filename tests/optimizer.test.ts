@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildPlacementPlan, CooldownTracker } from "../src/solver/optimizer.js";
+import { buildPlacementPlan, CooldownTracker, estimatePointBaseBytes } from "../src/solver/optimizer.js";
 import {
   DEFAULT_PACK_CONFIG,
   type ClusterSnapshot,
@@ -108,6 +108,73 @@ test("buildPlacementPlan consolidates fragmented Points onto home workers and em
   const pinB = plan.pinActions.find((p) => p.pointId === "pnt_b");
   assert.deepEqual(pinA?.onWorkers, ["worker-1"]);
   assert.deepEqual(pinB?.onWorkers, ["worker-2"]);
+
+  // Verify vmm_<hex> telemetry fallback attributes sharedCleanBytes when worker hosts only one Point
+  const fallbackSnap: ClusterSnapshot = {
+    timestamp: new Date().toISOString(),
+    workers: [makeWorker({ name: "worker-1" }), makeWorker({ name: "worker-2" })],
+    points: [],
+    machines: [
+      makeMachine("mch_fb1", "worker-1", "pnt_fb"),
+      makeMachine("mch_mix1", "worker-2", "pnt_fb"),
+      makeMachine("mch_mix2", "worker-2", "pnt_other"),
+    ],
+    agentTelemetry: {
+      "worker-1": {
+        workerName: "worker-1",
+        sampledAt: new Date().toISOString(),
+        memTotalBytes: 32 * GIB,
+        memAvailableBytes: 20 * GIB,
+        swapTotalBytes: 0,
+        swapFreeBytes: 0,
+        totalVmmRssBytes: 900 * MIB,
+        totalVmmPssBytes: 450 * MIB,
+        cowSavingsBytes: 450 * MIB,
+        cowRatio: 2,
+        machines: {
+          vmm_deadbeef: {
+            machineId: "vmm_deadbeef",
+            pid: 500,
+            rssBytes: 900 * MIB,
+            pssBytes: 450 * MIB,
+            sharedCleanBytes: 768 * MIB,
+            sharedDirtyBytes: 0,
+            privateCleanBytes: 10 * MIB,
+            privateDirtyBytes: 122 * MIB,
+            swapBytes: 0,
+            swapPssBytes: 0,
+          },
+        },
+      },
+      "worker-2": {
+        workerName: "worker-2",
+        sampledAt: new Date().toISOString(),
+        memTotalBytes: 32 * GIB,
+        memAvailableBytes: 20 * GIB,
+        swapTotalBytes: 0,
+        swapFreeBytes: 0,
+        totalVmmRssBytes: 1500 * MIB,
+        totalVmmPssBytes: 1500 * MIB,
+        cowSavingsBytes: 0,
+        cowRatio: 1,
+        machines: {
+          vmm_cafebabe: {
+            machineId: "vmm_cafebabe",
+            pid: 501,
+            rssBytes: 1500 * MIB,
+            pssBytes: 1500 * MIB,
+            sharedCleanBytes: 1200 * MIB,
+            sharedDirtyBytes: 0,
+            privateCleanBytes: 0,
+            privateDirtyBytes: 300 * MIB,
+            swapBytes: 0,
+            swapPssBytes: 0,
+          },
+        },
+      },
+    },
+  };
+  assert.equal(estimatePointBaseBytes("pnt_fb", fallbackSnap, DEFAULT_PACK_CONFIG), 768 * MIB);
 });
 
 test("buildPlacementPlan prioritizes swap evacuation from worker with memoryPutAwayBytes > 0", () => {

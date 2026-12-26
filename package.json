@@ -1,6 +1,7 @@
 {
   "name": "vx-pack",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "CoW-Memory Affinity Placement, Selective Point Pinning & Live-Migration Defragmentation Engine for Virtax",
   "type": "module",
   "main": "./dist/index.js",

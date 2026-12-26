@@ -91,7 +91,7 @@ function isWorkerEligible(worker: WorkerState, arch: MachineState["architecture"
   );
 }
 
-function estimatePointBaseBytes(
+export function estimatePointBaseBytes(
   pointId: string,
   snapshot: ClusterSnapshot,
   config: PackConfig,
@@ -106,6 +106,28 @@ function estimatePointBaseBytes(
         proc.sharedCleanBytes >= 64 * 1024 * 1024
       ) {
         sharedSamples.push(proc.sharedCleanBytes);
+      }
+    }
+  }
+  if (sharedSamples.length === 0) {
+    // Live virtax-vmm processes can expose vmm_<hex> fallback IDs; attribute them
+    // safely when a worker runs machines from only this Point.
+    const runningByWorker = new Map<string, Set<string>>();
+    for (const m of snapshot.machines) {
+      if (m.phase !== "running") continue;
+      const pid = resolveMachinePointId(m);
+      if (!pid) continue;
+      const set = runningByWorker.get(m.on) ?? new Set<string>();
+      set.add(pid);
+      runningByWorker.set(m.on, set);
+    }
+    for (const sample of Object.values(snapshot.agentTelemetry)) {
+      const workerPoints = runningByWorker.get(sample.workerName);
+      if (!workerPoints || workerPoints.size !== 1 || !workerPoints.has(pointId)) continue;
+      for (const [mchId, proc] of Object.entries(sample.machines)) {
+        if (!mchId.startsWith("mch_") && proc.sharedCleanBytes >= 64 * 1024 * 1024) {
+          sharedSamples.push(proc.sharedCleanBytes);
+        }
       }
     }
   }

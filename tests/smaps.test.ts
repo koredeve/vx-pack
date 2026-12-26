@@ -115,9 +115,22 @@ test("collectHostTelemetry scans procfs fixture and computes CoW savings & Prome
     assert.equal(sample.cowSavingsBytes, (1_000_000 + 131_072) * 1024);
     assert.ok(sample.cowRatio > 1.7);
 
-    const prom = formatPrometheusMetrics(sample);
+    const prom = formatPrometheusMetrics({
+      ...sample,
+      kernelStats: {
+        inMemoryBytes: 512 * 1024 * 1024,
+        putAwayBytes: 0,
+        putAwayRoomBytes: 1024 * 1024 * 1024,
+        layers: 5,
+        regions: 42,
+      },
+    });
     assert.match(prom, /vxpack_worker_cow_savings_bytes\{worker="worker-1"\} 1158217728/);
-    assert.match(prom, /vxpack_machine_private_dirty_bytes\{worker="worker-1",machine="mch_alpha01"\}/);
+    assert.match(prom, /# TYPE vxpack_kernel_in_memory_bytes gauge\nvxpack_kernel_in_memory_bytes\{worker="worker-1"\} 536870912/);
+    assert.match(prom, /# TYPE vxpack_machine_private_dirty_bytes gauge\n(?:vxpack_machine_private_dirty_bytes\{[^\n]+\n){3}# HELP vxpack_machine_shared_clean_bytes/);
+    assert.match(prom, /# TYPE vxpack_machine_shared_clean_bytes gauge/);
+    assert.match(prom, /# TYPE vxpack_machine_rss_bytes gauge/);
+    assert.match(prom, /# TYPE vxpack_machine_pss_bytes gauge/);
   } finally {
     await rm(tmpProc, { recursive: true, force: true });
   }

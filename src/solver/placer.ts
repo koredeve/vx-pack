@@ -1,5 +1,5 @@
 import { id as vxId, type Client, type CreateResumed, type EfiResume, type OciResume, type OciMachine, type EfiMachine } from "virtax";
-import { resolveMachinePointId } from "./optimizer.js";
+import { estimatePointBaseBytes, resolveMachinePointId } from "./optimizer.js";
 import {
   DEFAULT_PACK_CONFIG,
   type Architecture,
@@ -40,29 +40,6 @@ function overcommitFactor(w: WorkerState): number {
   return w.overcommit === "disabled" ? 1 : w.overcommit;
 }
 
-function estimateBaseShared(
-  pointId: string,
-  snapshot: ClusterSnapshot,
-  config: PackConfig,
-): number {
-  const samples: number[] = [];
-  for (const sample of Object.values(snapshot.agentTelemetry)) {
-    for (const [mchId, proc] of Object.entries(sample.machines)) {
-      const m = snapshot.machines.find((x) => x.id === mchId);
-      if (m && resolveMachinePointId(m) === pointId && proc.sharedCleanBytes > 0) {
-        samples.push(proc.sharedCleanBytes);
-      }
-    }
-  }
-  if (samples.length > 0) {
-    samples.sort((a, b) => a - b);
-    return samples[Math.floor(samples.length / 2)]!;
-  }
-  const pt = snapshot.points.find((p) => p.id === pointId);
-  const mem = pt?.memoryBytes ?? 2 * 1024 ** 3;
-  return Math.round(mem * config.defaultPointBaseFraction);
-}
-
 /**
  * Proactive CoW-affinity placement chooser for new machines or Point forks.
  * Returns the optimal worker (`on`) or `null` if no worker satisfies hard constraints.
@@ -80,7 +57,7 @@ export function choosePlacement(
     : undefined;
 
   const baseBytes = req.pointId
-    ? estimateBaseShared(req.pointId, snapshot, config)
+    ? estimatePointBaseBytes(req.pointId, snapshot, config)
     : 0;
   const privBytes = Math.round(req.memoryBytes * config.defaultPrivateDirtyFraction);
 

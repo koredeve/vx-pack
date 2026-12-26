@@ -70,7 +70,7 @@ Usage:
   vx-pack place    [--point <pnt_id>] [--memory-mib 2048] [--arch x86-64] [--sim | --api <url>] [--json]
   vx-pack plan     [--sim | --api <url>] [--json]
   vx-pack apply    [--sim | --api <url>] [--held-still-ms 1500] [--json]
-  vx-pack daemon   [--sim | --api <url>] [--port 8090] [--dry-run] [--interval-ms 15000]
+  vx-pack daemon   [--sim | --api <url>] [--host 127.0.0.1] [--port 8090] [--dry-run] [--interval-ms 15000]
   vx-pack agent    [--port 9108] [--worker <name>] [--proc <path>] [--host-service]
   vx-pack bench    [--sim | --api <url>] [--machines 36] [--out report.json] [--json]
   vx-pack workload [--api <url>] [--templates 3] [--clones-per-template 4] [--memory-mib 1536] [--warm-mib 768] [--cleanup] [--cleanup-only] [--json]
@@ -272,15 +272,23 @@ async function main(): Promise<void> {
     }
 
     if (cmd === "daemon") {
+      const host = typeof flags.host === "string" ? flags.host : "127.0.0.1";
       const port = typeof flags.port === "string" ? Number(flags.port) : 8090;
       const dryRun = Boolean(flags["dry-run"]);
       const reconcileIntervalMs =
         typeof flags["interval-ms"] === "string" ? Number(flags["interval-ms"]) : 15_000;
 
       const reconciler = new PackReconciler(adapter, { dryRun, reconcileIntervalMs });
-      const ui = await startDashboardServer(reconciler, { port, host: "0.0.0.0" });
+      reconciler.on("error", (err) => {
+        console.error(
+          "[vx-pack] background reconcile error:",
+          err instanceof Error ? err.message : String(err),
+        );
+      });
+      const ui = await startDashboardServer(reconciler, { port, host });
       reconciler.start();
-      console.log(`vx-pack daemon running: dashboard at http://127.0.0.1:${ui.port}`);
+      const displayHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+      console.log(`vx-pack daemon running: dashboard at http://${displayHost}:${ui.port}`);
       await new Promise(() => {});
       return;
     }

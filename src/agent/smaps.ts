@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, readdir, readFile, readlink } from "node:fs/promises";
+import { access, open, readdir, readFile, readlink } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { HostMemorySample, VmmProcessMemory } from "../types.js";
@@ -120,6 +120,21 @@ export function extractMachineIdFromCmdline(rawCmdline: string): string | undefi
   return match?.[0];
 }
 
+async function readLogPrefix(filePath: string, maxBytes: number): Promise<string> {
+  try {
+    const fh = await open(filePath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(maxBytes);
+      const { bytesRead } = await fh.read(buf, 0, maxBytes, 0);
+      return buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return "";
+  }
+}
+
 async function resolveVmmIdentity(
   pid: number,
   pidDir: string,
@@ -148,7 +163,7 @@ async function resolveVmmIdentity(
     if (match?.[0]) return { machineId: match[0], isVmm: true };
     if (!vmmHex) vmmHex = VMM_SOCK_RE.exec(target)?.[1];
     if (target.endsWith(".log") && target.includes("/virtax/")) {
-      const logText = await readFile(target, "utf8").catch(() => "");
+      const logText = await readLogPrefix(target, 4096);
       const logMatch = MACHINE_ID_RE.exec(logText);
       if (logMatch?.[0]) return { machineId: logMatch[0], isVmm: true };
     }
@@ -253,25 +268,51 @@ export function formatPrometheusMetrics(sample: HostMemorySample): string {
     "# HELP vxpack_worker_cow_ratio Ratio of virtual VMM RSS to physical PSS",
     "# TYPE vxpack_worker_cow_ratio gauge",
     `vxpack_worker_cow_ratio{worker="${sample.workerName}"} ${sample.cowRatio}`,
-    "# HELP vxpack_machine_private_dirty_bytes Private dirty pages per microVM",
-    "# TYPE vxpack_machine_private_dirty_bytes gauge",
   ];
 
   if (sample.kernelStats) {
     lines.push(
+      "# HELP vxpack_kernel_in_memory_bytes CoW in-memory bytes reported by /dev/virtax-control",
+      "# TYPE vxpack_kernel_in_memory_bytes gauge",
       `vxpack_kernel_in_memory_bytes{worker="${sample.workerName}"} ${sample.kernelStats.inMemoryBytes ?? 0}`,
+      "# HELP vxpack_kernel_put_away_bytes CoW put-away bytes reported by /dev/virtax-control",
+      "# TYPE vxpack_kernel_put_away_bytes gauge",
       `vxpack_kernel_put_away_bytes{worker="${sample.workerName}"} ${sample.kernelStats.putAwayBytes ?? 0}`,
+      "# HELP vxpack_kernel_memory_layers Active CoW memory layers reported by /dev/virtax-control",
+      "# TYPE vxpack_kernel_memory_layers gauge",
       `vxpack_kernel_memory_layers{worker="${sample.workerName}"} ${sample.kernelStats.layers ?? 0}`,
+      "# HELP vxpack_kernel_memory_regions Active CoW memory regions reported by /dev/virtax-control",
+      "# TYPE vxpack_kernel_memory_regions gauge",
       `vxpack_kernel_memory_regions{worker="${sample.workerName}"} ${sample.kernelStats.regions ?? 0}`,
     );
   }
 
-  for (const m of Object.values(sample.machines)) {
+  const machineEntries = Object.values(sample.machines);
+  if (machineEntries.length > 0) {
+    const privateDirty: string[] = [];
+    const sharedClean: string[] = [];
+    const rss: string[] = [];
+    const pss: string[] = [];
+    for (const m of machineEntries) {
+      const labels = `{worker="${sample.workerName}",machine="${m.machineId}"}`;
+      privateDirty.push(`vxpack_machine_private_dirty_bytes${labels} ${m.privateDirtyBytes}`);
+      sharedClean.push(`vxpack_machine_shared_clean_bytes${labels} ${m.sharedCleanBytes}`);
+      rss.push(`vxpack_machine_rss_bytes${labels} ${m.rssBytes}`);
+      pss.push(`vxpack_machine_pss_bytes${labels} ${m.pssBytes}`);
+    }
     lines.push(
-      `vxpack_machine_private_dirty_bytes{worker="${sample.workerName}",machine="${m.machineId}"} ${m.privateDirtyBytes}`,
-      `vxpack_machine_shared_clean_bytes{worker="${sample.workerName}",machine="${m.machineId}"} ${m.sharedCleanBytes}`,
-      `vxpack_machine_rss_bytes{worker="${sample.workerName}",machine="${m.machineId}"} ${m.rssBytes}`,
-      `vxpack_machine_pss_bytes{worker="${sample.workerName}",machine="${m.machineId}"} ${m.pssBytes}`,
+      "# HELP vxpack_machine_private_dirty_bytes Private dirty pages per microVM",
+      "# TYPE vxpack_machine_private_dirty_bytes gauge",
+      ...privateDirty,
+      "# HELP vxpack_machine_shared_clean_bytes Shared clean pages per microVM",
+      "# TYPE vxpack_machine_shared_clean_bytes gauge",
+      ...sharedClean,
+      "# HELP vxpack_machine_rss_bytes Resident set size per microVM",
+      "# TYPE vxpack_machine_rss_bytes gauge",
+      ...rss,
+      "# HELP vxpack_machine_pss_bytes Proportional set size per microVM",
+      "# TYPE vxpack_machine_pss_bytes gauge",
+      ...pss,
     );
   }
 

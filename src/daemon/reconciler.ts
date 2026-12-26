@@ -25,7 +25,8 @@ export class PackReconciler extends EventEmitter {
   private lastReport?: ReconcileReport;
   private lastSnapshot?: ClusterSnapshot;
   private runningLoop = false;
-  private reconciling = false;
+  private inFlight?: Promise<ReconcileReport>;
+  private inFlightDryRun?: boolean;
   private abortController?: AbortController;
   private timer?: NodeJS.Timeout;
 
@@ -52,94 +53,108 @@ export class PackReconciler extends EventEmitter {
   }
 
   public async reconcileOnce(overrideDryRun?: boolean): Promise<ReconcileReport> {
-    if (this.reconciling && this.lastReport) {
-      return this.lastReport;
+    const isDry = overrideDryRun ?? this.dryRun;
+    while (this.inFlight) {
+      if (this.inFlightDryRun === isDry) {
+        return this.inFlight;
+      }
+      await this.inFlight;
     }
 
-    this.reconciling = true;
-    const isDry = overrideDryRun ?? this.dryRun;
+    this.inFlightDryRun = isDry;
+    const promise = this.executeReconcile(isDry).finally(() => {
+      if (this.inFlight === promise) {
+        this.inFlight = undefined;
+        this.inFlightDryRun = undefined;
+      }
+    });
+    this.inFlight = promise;
+    return promise;
+  }
 
-    try {
-      const snapshot = await this.adapter.getSnapshot();
-      this.lastSnapshot = snapshot;
-      const plan = buildPlacementPlan(snapshot, this.config, this.tracker);
+  private async executeReconcile(isDry: boolean): Promise<ReconcileReport> {
+    const snapshot = await this.adapter.getSnapshot();
+    this.lastSnapshot = snapshot;
+    const plan = buildPlacementPlan(snapshot, this.config, this.tracker);
 
-      const events: MoveTelemetryEvent[] = [];
-      const heldStillSamplesMs: number[] = [];
-      let pinsApplied = 0;
-      let movesAttempted = 0;
-      let movesSucceeded = 0;
-      let movesFailed = 0;
+    const events: MoveTelemetryEvent[] = [];
+    const heldStillSamplesMs: number[] = [];
+    let pinsApplied = 0;
+    let movesAttempted = 0;
+    let movesSucceeded = 0;
+    let movesFailed = 0;
 
-      if (!isDry) {
-        for (const pin of plan.pinActions) {
-          try {
-            await this.adapter.pinPoint(pin.pointId, pin.onWorkers);
-            pinsApplied++;
-          } catch (err) {
-            this.emit("log", `pin failed for ${pin.pointId}: ${(err as Error).message}`);
+    if (!isDry) {
+      // Execute moves in bounded concurrency batches first so selective pins reflect
+      // post-migration state rather than blocking/pre-pinning an unfinished layout.
+      const queue = [...plan.moveActions];
+      const runWorker = async () => {
+        while (queue.length > 0) {
+          const action = queue.shift();
+          if (!action) break;
+          movesAttempted++;
+
+          const res = await this.adapter.moveMachine(
+            action.machineId,
+            action.toWorker,
+            action.heldStillAtMostMs,
+            (ev) => {
+              events.push(ev);
+              this.emit("move-progress", ev);
+            },
+          );
+
+          if (res.ok) {
+            movesSucceeded++;
+            this.tracker.recordMoveSuccess(action.machineId);
+            if (res.heldStillMs !== undefined) {
+              heldStillSamplesMs.push(res.heldStillMs);
+            }
+          } else {
+            movesFailed++;
+            this.tracker.recordMoveCalledOff(action.machineId, this.config);
           }
         }
-
-        // Execute moves in bounded concurrency batches so migrations finish fast without saturating NIC/pool
-        const queue = [...plan.moveActions];
-        const runWorker = async () => {
-          while (queue.length > 0) {
-            const action = queue.shift();
-            if (!action) break;
-            movesAttempted++;
-
-            const res = await this.adapter.moveMachine(
-              action.machineId,
-              action.toWorker,
-              action.heldStillAtMostMs,
-              (ev) => {
-                events.push(ev);
-                this.emit("move-progress", ev);
-              },
-            );
-
-            if (res.ok) {
-              movesSucceeded++;
-              this.tracker.recordMoveSuccess(action.machineId);
-              if (res.heldStillMs !== undefined) {
-                heldStillSamplesMs.push(res.heldStillMs);
-              }
-            } else {
-              movesFailed++;
-              this.tracker.recordMoveCalledOff(action.machineId, this.config);
-            }
-          }
-        };
-
-        const workers = Array.from(
-          { length: Math.min(this.config.maxConcurrentMoves, Math.max(1, queue.length)) },
-          () => runWorker(),
-        );
-        await Promise.all(workers);
-
-        // Refresh post-migration snapshot
-        this.lastSnapshot = await this.adapter.getSnapshot();
-      }
-
-      const report: ReconcileReport = {
-        timestamp: new Date().toISOString(),
-        dryRun: isDry,
-        plan,
-        pinsApplied,
-        movesAttempted,
-        movesSucceeded,
-        movesFailed,
-        heldStillSamplesMs,
-        events,
       };
 
-      this.lastReport = report;
-      this.emit("reconciled", report);
-      return report;
-    } finally {
-      this.reconciling = false;
+      const workers = Array.from(
+        { length: Math.min(this.config.maxConcurrentMoves, Math.max(1, queue.length)) },
+        () => runWorker(),
+      );
+      await Promise.all(workers);
+
+      // Refresh post-migration snapshot and apply pins against actual machine placement.
+      this.lastSnapshot = await this.adapter.getSnapshot();
+      const postPlan =
+        plan.moveActions.length > 0
+          ? buildPlacementPlan(this.lastSnapshot, this.config, this.tracker)
+          : plan;
+
+      for (const pin of postPlan.pinActions) {
+        try {
+          await this.adapter.pinPoint(pin.pointId, pin.onWorkers);
+          pinsApplied++;
+        } catch (err) {
+          this.emit("log", `pin failed for ${pin.pointId}: ${(err as Error).message}`);
+        }
+      }
     }
+
+    const report: ReconcileReport = {
+      timestamp: new Date().toISOString(),
+      dryRun: isDry,
+      plan,
+      pinsApplied,
+      movesAttempted,
+      movesSucceeded,
+      movesFailed,
+      heldStillSamplesMs,
+      events,
+    };
+
+    this.lastReport = report;
+    this.emit("reconciled", report);
+    return report;
   }
 
   public start(): void {

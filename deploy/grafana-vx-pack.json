@@ -43,6 +43,28 @@
         { "expr": "topk(10, vxpack_machine_private_dirty_bytes)", "legendFormat": "{{machine}} ({{worker}})", "refId": "A" }
       ],
       "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Kernel CoW Memory vs Put-Away (/dev/virtax-control)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        { "expr": "vxpack_kernel_in_memory_bytes", "legendFormat": "In-Memory {{worker}}", "refId": "A" },
+        { "expr": "vxpack_kernel_put_away_bytes", "legendFormat": "Put-Away {{worker}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Kernel CoW Layers & Regions (/dev/virtax-control)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "vxpack_kernel_memory_layers", "legendFormat": "Layers {{worker}}", "refId": "A" },
+        { "expr": "vxpack_kernel_memory_regions", "legendFormat": "Regions {{worker}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
     }
   ]
 }

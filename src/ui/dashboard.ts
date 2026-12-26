@@ -215,6 +215,14 @@ const HTML_DASHBOARD = `<!doctype html>
     function fmtGiB(bytes) {
       return (bytes / (1024 ** 3)).toFixed(2) + " GiB";
     }
+    function esc(v) {
+      return String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
     function appendLog(text, cls = "") {
       const el = document.getElementById("log");
       const div = document.createElement("div");
@@ -259,7 +267,7 @@ const HTML_DASHBOARD = `<!doctype html>
       const sel = document.getElementById("place-point");
       const prevVal = sel.value;
       if (snap.points && snap.points.length > 0) {
-        sel.innerHTML = snap.points.map((p) => '<option value="' + p.id + '">' + (p.name || p.id) + '</option>').join("");
+        sel.innerHTML = snap.points.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + '</option>').join("");
         if (prevVal && snap.points.some((p) => p.id === prevVal)) sel.value = prevVal;
       }
 
@@ -310,14 +318,14 @@ const HTML_DASHBOARD = `<!doctype html>
         const telem = snap.agentTelemetry && snap.agentTelemetry[w.name];
         return '<div class="worker">' +
           '<div class="worker-head">' +
-            '<strong>' + w.name + ' <span class="pill">' + w.architecture + ' · ' + vms.length + ' VMs</span></strong>' +
+            '<strong>' + esc(w.name) + ' <span class="pill">' + esc(w.architecture) + ' · ' + vms.length + ' VMs</span></strong>' +
             '<span style="font-size:12px">' + fmtGiB(w.memoryInUseBytes) + ' / ' + fmtGiB(w.memoryTotalBytes) + ' (' + pct.toFixed(1) + '%)' +
             (telem && telem.kernelStats ? ' · Kernel ' + fmtGiB(telem.kernelStats.inMemoryBytes) + ' (' + telem.kernelStats.layers + ' layers)' : (telem ? ' · CoW ' + telem.cowRatio + 'x' : '')) + '</span>' +
           '</div>' +
           '<div class="bar-bg"><div class="bar-inuse" style="width:' + pct.toFixed(1) + '%"></div><div class="bar-swap" style="width:' + swapPct.toFixed(1) + '%"></div></div>' +
           '<div class="vms">' + vms.map((m) => {
             const pid = m.pointId || (m.labels && (m.labels["vx-pack.point"] || m.labels["point"]));
-            return '<span class="vm"><span class="dot" style="background:' + colorFor(pid) + '"></span>' + (m.name || m.id) + (m.movingTo ? ' → ' + m.movingTo : '') + '</span>';
+            return '<span class="vm"><span class="dot" style="background:' + colorFor(pid) + '"></span>' + esc(m.name || m.id) + (m.movingTo ? ' → ' + esc(m.movingTo) : '') + '</span>';
           }).join("") + '</div>' +
         '</div>';
       }).join("");
@@ -338,11 +346,11 @@ const HTML_DASHBOARD = `<!doctype html>
       const data = await res.json();
       const out = document.getElementById("place-out");
       if (!res.ok) {
-        out.innerHTML = '<span class="bad">No eligible worker: ' + (data.error || "full") + '</span>';
+        out.innerHTML = '<span class="bad">No eligible worker: ' + esc(data.error || "full") + '</span>';
         return;
       }
-      out.innerHTML = '<div>Target: <strong class="good">' + data.worker + '</strong> · ' + data.reason + '</div>' +
-        '<div style="margin-top:4px;color:var(--muted)">' + data.candidates.map((c) => c.worker + ': score=' + (c.eligible ? c.score : 'REJECTED(' + c.rejectReason + ')')).join(' | ') + '</div>';
+      out.innerHTML = '<div>Target: <strong class="good">' + esc(data.worker) + '</strong> · ' + esc(data.reason) + '</div>' +
+        '<div style="margin-top:4px;color:var(--muted)">' + data.candidates.map((c) => esc(c.worker) + ': score=' + (c.eligible ? c.score : 'REJECTED(' + esc(c.rejectReason) + ')')).join(' | ') + '</div>';
     }
 
     async function runPlan(dryRun) {
@@ -377,20 +385,30 @@ export interface DashboardServerOptions {
 function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "";
+    let settled = false;
     req.on("data", (chunk) => {
+      if (settled) return;
       body += chunk;
       if (body.length > 1024 * 64) {
+        settled = true;
+        req.destroy();
         reject(new Error("request body too large"));
       }
     });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       try {
         resolve(body.trim() ? JSON.parse(body) : {});
       } catch (err) {
         reject(err);
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 

@@ -212,25 +212,33 @@ export class RealVirtaxAdapter implements ClusterAdapter {
     let finalStep: string | undefined;
     let finalWhy: string | undefined;
 
-    try {
-      for await (const p of this.client.machine.moving(mRef)) {
-        if (typeof p.heldStill === "number") observedHeldStill = p.heldStill;
-        finalStep = p.step;
-        if (p.why) finalWhy = p.why;
-        onProgress?.({
-          timestamp: new Date().toISOString(),
-          machineId,
-          fromWorker: p.from,
-          toWorker: p.to,
-          step: p.step,
-          round: p.round,
-          remainingBytes: p.remaining,
-          heldStillMs: p.heldStill,
-          why: p.why,
-        });
+    let sawEvents = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        for await (const p of this.client.machine.moving(mRef)) {
+          sawEvents = true;
+          if (typeof p.heldStill === "number") observedHeldStill = p.heldStill;
+          finalStep = p.step;
+          if (p.why) finalWhy = p.why;
+          onProgress?.({
+            timestamp: new Date().toISOString(),
+            machineId,
+            fromWorker: p.from,
+            toWorker: p.to,
+            step: p.step,
+            round: p.round,
+            remainingBytes: p.remaining,
+            heldStillMs: p.heldStill,
+            why: p.why,
+          });
+        }
+        break;
+      } catch {
+        // Retry briefly if moving() stream is not yet ready right after move();
+        // once events arrive or a terminal step is seen, exit instead of re-reading.
+        if (sawEvents || finalStep === "done" || finalStep === "failed") break;
+        await new Promise((r) => setTimeout(r, 60));
       }
-    } catch {
-      // Move may have already finished before moving() attached
     }
 
     const deadline = Date.now() + 30_000;
