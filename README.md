@@ -1,6 +1,6 @@
 # `vx-pack` — CoW-Memory Affinity Placement & Live Defragmenter for Virtax
 
-> **Virtax Holiday Hackathon Entry (`Team Kelight`)** · **[Watch Demo Video (MP4)](https://github.com/koredeve/vx-pack/releases/download/v0.2.0/vx-pack-demo.mp4)**
+> **Virtax Holiday Hackathon Entry (`Team Kelight`)** · **[Watch Demo Video (MP4)](https://github.com/koredeve/vx-pack/releases/download/v0.3.0/vx-pack-demo.mp4)**
 
 Virtax's kernel module (`virtax_host`) shares identical read-only physical memory pages copy-on-write (CoW) across microVMs forked from the same `Point`.
 
