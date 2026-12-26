@@ -16,6 +16,7 @@ if [[ "$MODE" != "--sim" && "$MODE" != "--live" ]]; then
 fi
 
 HELD_MS=1500
+FLAG=""
 if [[ "$MODE" == "--sim" ]]; then
   FLAG="--sim"
   HELD_MS=150

@@ -29,6 +29,7 @@ export class PackReconciler extends EventEmitter {
   private inFlightDryRun?: boolean;
   private abortController?: AbortController;
   private timer?: NodeJS.Timeout;
+  private debounce?: NodeJS.Timeout;
 
   constructor(adapter: ClusterAdapter, options: ReconcilerOptions = {}) {
     super();
@@ -170,7 +171,6 @@ export class PackReconciler extends EventEmitter {
       void this.reconcileOnce().catch((err) => this.emit("error", err));
     }, this.reconcileIntervalMs);
 
-    let debounce: NodeJS.Timeout | undefined;
     void this.adapter
       .watchEvents((ev) => {
         if (
@@ -179,8 +179,10 @@ export class PackReconciler extends EventEmitter {
           ev.what === "node-health" ||
           ev.what === "node-joined"
         ) {
-          if (debounce) clearTimeout(debounce);
-          debounce = setTimeout(() => {
+          if (this.debounce) clearTimeout(this.debounce);
+          this.debounce = setTimeout(() => {
+            this.debounce = undefined;
+            if (!this.runningLoop) return;
             void this.reconcileOnce().catch((err) => this.emit("error", err));
           }, 1000);
         }
@@ -193,7 +195,12 @@ export class PackReconciler extends EventEmitter {
   public async stop(): Promise<void> {
     this.runningLoop = false;
     if (this.timer) clearInterval(this.timer);
+    if (this.debounce) clearTimeout(this.debounce);
+    this.timer = undefined;
+    this.debounce = undefined;
     this.abortController?.abort();
+    // Let an in-flight reconcile (and its migrations) settle before closing the client.
+    if (this.inFlight) await this.inFlight.catch(() => undefined);
     await this.adapter.close();
   }
 }

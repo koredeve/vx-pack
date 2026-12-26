@@ -248,7 +248,13 @@ export async function collectHostTelemetry(
   };
 }
 
-export function formatPrometheusMetrics(sample: HostMemorySample): string {
+/** Escapes a Prometheus label value (backslash, double quote, newline). */
+function escapeLabel(value: string): string {
+  return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+}
+
+export function formatPrometheusMetrics(rawSample: HostMemorySample): string {
+  const sample = { ...rawSample, workerName: escapeLabel(rawSample.workerName) };
   const lines: string[] = [
     "# HELP vxpack_worker_mem_total_bytes Total physical RAM reported by /proc/meminfo",
     "# TYPE vxpack_worker_mem_total_bytes gauge",
@@ -294,7 +300,7 @@ export function formatPrometheusMetrics(sample: HostMemorySample): string {
     const rss: string[] = [];
     const pss: string[] = [];
     for (const m of machineEntries) {
-      const labels = `{worker="${sample.workerName}",machine="${m.machineId}"}`;
+      const labels = `{worker="${sample.workerName}",machine="${escapeLabel(m.machineId)}"}`;
       privateDirty.push(`vxpack_machine_private_dirty_bytes${labels} ${m.privateDirtyBytes}`);
       sharedClean.push(`vxpack_machine_shared_clean_bytes${labels} ${m.sharedCleanBytes}`);
       rss.push(`vxpack_machine_rss_bytes${labels} ${m.rssBytes}`);

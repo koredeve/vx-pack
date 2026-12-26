@@ -15,13 +15,28 @@ function parseListenAddress(listen: string, fallbackHost: string, fallbackPort: 
   host: string;
   port: number;
 } {
-  const idx = listen.lastIndexOf(":");
-  if (idx > 0) {
-    const h = listen.slice(0, idx).replace(/^\[|\]$/g, "");
-    const p = Number(listen.slice(idx + 1));
-    if (Number.isFinite(p) && p > 0) return { host: h || fallbackHost, port: p };
+  const value = listen.trim();
+  if (!value) return { host: fallbackHost, port: fallbackPort };
+
+  // "[v6]:port" or "[v6]"
+  const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(value);
+  if (bracketed) {
+    const p = bracketed[2] ? Number(bracketed[2]) : fallbackPort;
+    return { host: bracketed[1]!, port: p > 0 ? p : fallbackPort };
   }
-  return { host: fallbackHost, port: fallbackPort };
+
+  const colons = (value.match(/:/g) ?? []).length;
+  // Raw IPv6 address without a port (e.g. "fd00::1")
+  if (colons > 1) return { host: value, port: fallbackPort };
+  // "host:port"
+  if (colons === 1) {
+    const idx = value.indexOf(":");
+    const h = value.slice(0, idx);
+    const p = Number(value.slice(idx + 1));
+    return { host: h || fallbackHost, port: Number.isInteger(p) && p > 0 ? p : fallbackPort };
+  }
+  // Address only (e.g. "10.64.0.10"): bind to it, keep the agent port
+  return { host: value, port: fallbackPort };
 }
 
 export async function startAgentServer(options: AgentServerOptions = {}): Promise<{

@@ -25,6 +25,16 @@ export interface RealAdapterOptions {
   agentUrls?: Record<string, string>;
 }
 
+/** Host part of a worker address for the agent URL: strips scheme/port, brackets IPv6. */
+export function agentHostOf(addr: string): string {
+  const s = addr.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const bracketed = /^\[([^\]]+)\]/.exec(s);
+  if (bracketed) return `[${bracketed[1]}]`;
+  const colons = (s.match(/:/g) ?? []).length;
+  if (colons > 1) return `[${s}]`; // raw IPv6
+  return colons === 1 ? s.slice(0, s.indexOf(":")) : s;
+}
+
 export class RealVirtaxAdapter implements ClusterAdapter {
   private readonly client: Client;
   private readonly agentPort: number;
@@ -137,8 +147,7 @@ export class RealVirtaxAdapter implements ClusterAdapter {
     const candidateHosts = explicit
       ? [explicit]
       : (workerAddresses ?? []).map((addr) => {
-          const clean = addr.replace(/^https?:\/\//, "").split(":")[0]!;
-          return `http://${clean}:${this.agentPort}`;
+          return `http://${agentHostOf(addr)}:${this.agentPort}`;
         });
 
     for (const base of candidateHosts) {
@@ -241,7 +250,7 @@ export class RealVirtaxAdapter implements ClusterAdapter {
       }
     }
 
-    const deadline = Date.now() + 30_000;
+    const deadline = Date.now() + 120_000;
     while (Date.now() < deadline) {
       const m = await this.client.machine.get(mRef);
       if (m.calledOff?.doing === "move") {

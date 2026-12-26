@@ -412,6 +412,16 @@ function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
+function isSameOrigin(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser clients (curl, CLI, tests)
+  try {
+    return new URL(origin).host === (req.headers.host ?? "");
+  } catch {
+    return false;
+  }
+}
+
 export function startDashboardServer(
   reconciler: PackReconciler,
   options: DashboardServerOptions = {},
@@ -437,7 +447,22 @@ export function startDashboardServer(
   reconciler.on("reconciled", onReconciled);
 
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    let urlObj: URL;
+    try {
+      urlObj = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "bad request URL" }));
+      return;
+    }
+
+    // Reject cross-site browser POSTs (CSRF): a browser always sends Origin on POST,
+    // and it must match the Host this dashboard was reached on.
+    if (req.method === "POST" && !isSameOrigin(req)) {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "cross-origin request refused" }));
+      return;
+    }
 
     if (urlObj.pathname === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
