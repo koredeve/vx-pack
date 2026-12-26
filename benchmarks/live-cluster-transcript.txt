@@ -1,0 +1,45 @@
+$ vx node list
+NAME      KIND     ARCHITECTURE  ADDRESS        MEMBERSHIP  PLACEMENT  HEALTH  BUILD             RULES
+ctl-0     control  x86-64        10.99.0.10                                    8c7846ee18fee6db  5-10
+worker-1  worker   x86-64        10.33.118.124  serving     included   alive   8c7846ee18fee6db  5-10
+worker-2  worker   x86-64        10.33.192.155  serving     included   alive   8c7846ee18fee6db  5-10
+
+$ vx cluster pool
+VOLUME  SIZE     USED     HANDED   FREE       WORKERS
+data    512 GiB  5.4 GiB  128 GiB  506.6 GiB  worker-1 4.3 GiB of 64 GiB, worker-2 1.1 GiB of 64 GiB
+Kept for new disks, points and memory: 64 GiB.
+
+$ vx machine list
+ID                        NAME              KIND  PHASE    CPUS  MEMORY   WORKER
+mch_12d1f7520b2d23af83b9  vxpack-clone-1-1  oci   running  1     1.5 GiB  worker-2
+mch_08a8d7a759dd99101de4  vxpack-clone-1-2  oci   running  1     1.5 GiB  worker-2
+mch_872bae6312adef466173  vxpack-clone-1-3  oci   running  1     1.5 GiB  worker-2
+mch_8d43df67c79e38cc2118  vxpack-clone-1-4  oci   running  1     1.5 GiB  worker-2
+mch_1a28d71278b2ec18e063  vxpack-clone-2-1  oci   running  1     1.5 GiB  worker-2
+mch_2ce6dd22b77b57c66fb2  vxpack-clone-2-2  oci   running  1     1.5 GiB  worker-2
+mch_e4671f3d3715a3ea8bcb  vxpack-clone-2-3  oci   running  1     1.5 GiB  worker-2
+mch_4a8438ea0c98f979e22d  vxpack-clone-2-4  oci   running  1     1.5 GiB  worker-2
+mch_fd01c769638f81016eb1  vxpack-clone-3-1  oci   running  1     1.5 GiB  worker-1
+mch_7beadcaf1e210a7a4ab8  vxpack-clone-3-2  oci   running  1     1.5 GiB  worker-1
+mch_81ca953aff44be9846ff  vxpack-clone-3-3  oci   running  1     1.5 GiB  worker-1
+mch_40563c14cd120442b67c  vxpack-clone-3-4  oci   running  1     1.5 GiB  worker-1
+
+$ vx-pack status
+Cluster: 2 workers | 12 machines | 3 points
+Physical RAM in use: 10.52 GiB / 31.28 GiB | Swap/PutAway: 0.00 GiB | CoW Ratio: 1.28x | Frag: 0
+  - worker-1 [x86-64, serving]: 5.53 GiB / 15.64 GiB (35.4%), swap=0.00 GiB, VMs=4, points={"pnt_0ad1e995c6749350ae2c":4}
+  - worker-2 [x86-64, serving]: 4.98 GiB / 15.64 GiB (31.9%), swap=0.00 GiB, VMs=8, points={"pnt_be69c19b1d5112e02f45":4,"pnt_83c5f51be44c9f3d5d72":4}
+
+$ vx-pack place --point pnt_be69c19b1d5112e02f45
+Selected Worker : worker-2
+CoW Warm Hit    : true | Pinned: true
+Est. Delta RAM  : 0.40 GiB
+Reason          : CoW warm-page hit (4 sibling clones on worker-2); Point locally pinned
+  - worker-1: score=-43.21 (clones=0, projUtil=43.2%)
+  - worker-2: score=1275.57 (clones=4, projUtil=34.4%)
+
+$ curl -s http://10.33.118.124:9108/telemetry
+{"workerName":"worker-1","sampledAt":"2026-12-26T13:38:27.866Z","memTotalBytes":16792948736,"memAvailableBytes":11237756928,"swapTotalBytes":1073737728,"swapFreeBytes":1073737728,"totalVmmRssBytes":1679630336,"totalVmmPssBytes":838155264,"cowSavingsBytes":841475072,"cowRatio":2.004,"machines":{"vmm_18f4d12a6455f1bf":{"pid":12751,"machineId":"vmm_18f4d12a6455f1bf","rssBytes":840110080,"pssBytes":419352576,"sharedCleanBytes":824659968,"sharedDirtyBytes":5558272,"privateCleanBytes":32768,"privateDirtyBytes":9859072,"swapBytes":0,"swapPssBytes":0},"vmm_18f4d12b443be70e":{"pid":12832,"machineId":"vmm_18f4d12b443be70e","rssBytes":839520256,"pssBytes":418802688,"sharedCleanBytes":824598528,"sharedDirtyBytes":5558272,"privateCleanBytes":28672,"privateDirtyBytes":9334784,"swapBytes":0,"swapPssBytes":0}},"kernelStats":{"inMemoryBytes":988278784,"putAwayBytes":0,"putAwayRoomBytes":17179869184,"layers":5,"regions":4}}
+
+$ curl -s http://10.33.192.155:9108/telemetry
+{"workerName":"worker-2","sampledAt":"2026-12-26T13:38:28.122Z","memTotalBytes":16792948736,"memAvailableBytes":12480888832,"swapTotalBytes":1073737728,"swapFreeBytes":1073737728,"totalVmmRssBytes":3355381760,"totalVmmPssBytes":1668667392,"cowSavingsBytes":1686714368,"cowRatio":2.011,"machines":{"vmm_18f4d0f82a0091c6":{"pid":2182,"machineId":"vmm_18f4d0f82a0091c6","rssBytes":838868992,"pssBytes":417211392,"sharedCleanBytes":823869440,"sharedDirtyBytes":5550080,"privateCleanBytes":4096,"privateDirtyBytes":9445376,"swapBytes":0,"swapPssBytes":0},"vmm_18f4d12895427944":{"pid":2407,"machineId":"vmm_18f4d12895427944","rssBytes":838934528,"pssBytes":417255424,"sharedCleanBytes":823889920,"sharedDirtyBytes":5550080,"privateCleanBytes":20480,"privateDirtyBytes":9474048,"swapBytes":0,"swapPssBytes":0},"vmm_18f4d128a72c2811":{"pid":2448,"machineId":"vmm_18f4d128a72c2811","rssBytes":838918144,"pssBytes":417181696,"sharedCleanBytes":823963648,"sharedDirtyBytes":5562368,"privateCleanBytes":0,"privateDirtyBytes":9392128,"swapBytes":0,"swapPssBytes":0},"vmm_18f4d12a5b8aae78":{"pid":2501,"machineId":"vmm_18f4d12a5b8aae78","rssBytes":838660096,"pssBytes":417018880,"sharedCleanBytes":823832576,"sharedDirtyBytes":5562368,"privateCleanBytes":4096,"privateDirtyBytes":9261056,"swapBytes":0,"swapPssBytes":0}},"kernelStats":{"inMemoryBytes":1976717312,"putAwayBytes":0,"putAwayRoomBytes":17179869184,"layers":10,"regions":8}}

@@ -2,7 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { startAgentServer } from "./agent/server.js";
 import { formatBenchmarkTable, runBenchmark } from "./bench/runner.js";
-import { formatWorkloadReport, runLiveWorkload } from "./bench/workload.js";
+import { cleanupWorkloadResources, formatWorkloadReport, runLiveWorkload } from "./bench/workload.js";
 import { PackReconciler } from "./daemon/reconciler.js";
 import { buildPlacementPlan } from "./solver/optimizer.js";
 import { choosePlacement } from "./solver/placer.js";
@@ -69,11 +69,11 @@ Usage:
   vx-pack status   [--sim | --api <url>] [--json]
   vx-pack place    [--point <pnt_id>] [--memory-mib 2048] [--arch x86-64] [--sim | --api <url>] [--json]
   vx-pack plan     [--sim | --api <url>] [--json]
-  vx-pack apply    [--sim | --api <url>] [--held-still-ms 150] [--json]
+  vx-pack apply    [--sim | --api <url>] [--held-still-ms 1500] [--json]
   vx-pack daemon   [--sim | --api <url>] [--port 8090] [--dry-run] [--interval-ms 15000]
   vx-pack agent    [--port 9108] [--worker <name>] [--proc <path>] [--host-service]
   vx-pack bench    [--sim | --api <url>] [--machines 36] [--out report.json] [--json]
-  vx-pack workload [--api <url>] [--templates 3] [--clones-per-template 6] [--memory-mib 512] [--warm-mib 192] [--cleanup] [--json]
+  vx-pack workload [--api <url>] [--templates 3] [--clones-per-template 4] [--memory-mib 1536] [--warm-mib 768] [--cleanup] [--cleanup-only] [--json]
 `);
 }
 
@@ -102,6 +102,11 @@ async function main(): Promise<void> {
     const apiKey = typeof flags.key === "string" ? flags.key : process.env.VIRTAX_API_KEY;
     const agentPort =
       typeof flags["agent-port"] === "string" ? Number(flags["agent-port"]) : 9108;
+    if (flags["cleanup-only"]) {
+      const cleaned = await cleanupWorkloadResources({ endpoint, apiKey });
+      console.log(JSON.stringify(cleaned, null, 2));
+      return;
+    }
     const res = await runLiveWorkload({
       endpoint,
       apiKey,
@@ -110,9 +115,9 @@ async function main(): Promise<void> {
       clonesPerTemplate:
         typeof flags["clones-per-template"] === "string"
           ? Number(flags["clones-per-template"])
-          : 6,
-      memoryMiB: typeof flags["memory-mib"] === "string" ? Number(flags["memory-mib"]) : 512,
-      warmMiB: typeof flags["warm-mib"] === "string" ? Number(flags["warm-mib"]) : 192,
+          : 4,
+      memoryMiB: typeof flags["memory-mib"] === "string" ? Number(flags["memory-mib"]) : 1536,
+      warmMiB: typeof flags["warm-mib"] === "string" ? Number(flags["warm-mib"]) : 768,
       cleanup: Boolean(flags.cleanup),
     });
     if (typeof flags.out === "string") {

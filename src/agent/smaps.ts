@@ -1,6 +1,10 @@
-import { readdir, readFile, readlink } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, readdir, readFile, readlink } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import type { HostMemorySample, VmmProcessMemory } from "../types.js";
+
+const execFileAsync = promisify(execFile);
 
 export interface MeminfoSummary {
   memTotalBytes: number;
@@ -70,41 +74,95 @@ export function parseMeminfo(content: string): MeminfoSummary {
 }
 
 const MACHINE_ID_RE = /\bmch_[a-zA-Z0-9]+\b/;
+const VMM_SOCK_RE = /\bvmm\.([a-zA-Z0-9]+)\.(?:sock|log)\b/;
+const ACTIVE_VMM_MIN_RSS_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Reads live memory counters directly from `/dev/virtax-control` ioctl (`virtax_host` ABI 2).
+ */
+export async function readVirtaxKernelStats(
+  controlDevice = "/dev/virtax-control",
+): Promise<Record<string, number> | undefined> {
+  try {
+    await access(controlDevice);
+  } catch {
+    return undefined;
+  }
+
+  try {
+    const py = [
+      "import fcntl, json, os, struct",
+      `fd = os.open(${JSON.stringify(controlDevice)}, os.O_RDWR)`,
+      "buf = bytearray(40)",
+      'fcntl.ioctl(fd, (3 << 30) | (40 << 16) | (ord("x") << 8) | 12, buf, True)',
+      "os.close(fd)",
+      'vals = struct.unpack("<5Q", buf)',
+      'print(json.dumps({"inMemoryBytes": vals[0], "putAwayBytes": vals[1], "putAwayRoomBytes": vals[2], "layers": vals[3], "regions": vals[4]}))',
+    ].join("; ");
+    const { stdout } = await execFileAsync("python3", ["-c", py], { timeout: 2000 });
+    return JSON.parse(stdout.trim()) as Record<string, number>;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Extracts a Virtax machine ID (`mch_*`) from `/proc/<pid>/cmdline` (NUL-delimited).
  */
 export function extractMachineIdFromCmdline(rawCmdline: string): string | undefined {
-  const normalized = rawCmdline.replaceAll("\0", " ").trim();
-  if (!normalized.includes("virtax-vmm") && !normalized.includes("virtax")) {
+  const argv0 = rawCmdline.split("\0")[0]?.trim() ?? "";
+  const binName = path.basename(argv0);
+  if (binName !== "virtax-vmm" && !argv0.endsWith("/virtax-vmm")) {
     return undefined;
   }
+  const normalized = rawCmdline.replaceAll("\0", " ").trim();
   const match = MACHINE_ID_RE.exec(normalized);
   return match?.[0];
 }
 
-async function resolveVmmMachineId(pidDir: string, rawCmdline: string): Promise<string | undefined> {
+async function resolveVmmIdentity(
+  pid: number,
+  pidDir: string,
+  rawCmdline: string,
+): Promise<{ machineId?: string; vmmFallbackId?: string; isVmm: boolean }> {
   const fromCmd = extractMachineIdFromCmdline(rawCmdline);
-  if (fromCmd) return fromCmd;
+  if (fromCmd) return { machineId: fromCmd, isVmm: true };
 
+  const argv0 = rawCmdline.split("\0")[0]?.trim() ?? "";
+  const binName = path.basename(argv0);
   const normalized = rawCmdline.replaceAll("\0", " ");
   const comm = await readFile(path.join(pidDir, "comm"), "utf8").catch(() => "");
   const isVmm =
-    normalized.includes("virtax-vmm") || comm.trim().startsWith("virtax-vmm");
-  if (!isVmm) return undefined;
+    binName === "virtax-vmm" ||
+    argv0.endsWith("/virtax-vmm") ||
+    comm.trim().startsWith("virtax-vmm");
+  if (!isVmm) return { isVmm: false };
 
-  // Spare VMMs start before a machine is bound, then open machine-scoped paths in /proc/<pid>/fd
+  let vmmHex = VMM_SOCK_RE.exec(normalized)?.[1];
+
+  // Spare VMMs start with vmm.<hex>.sock and log/open machine-scoped paths once assigned
   const fds = await readdir(path.join(pidDir, "fd")).catch(() => []);
   for (const fd of fds) {
     const target = await readlink(path.join(pidDir, "fd", fd)).catch(() => "");
     const match = MACHINE_ID_RE.exec(target);
-    if (match?.[0]) return match[0];
+    if (match?.[0]) return { machineId: match[0], isVmm: true };
+    if (!vmmHex) vmmHex = VMM_SOCK_RE.exec(target)?.[1];
+    if (target.endsWith(".log") && target.includes("/virtax/")) {
+      const logText = await readFile(target, "utf8").catch(() => "");
+      const logMatch = MACHINE_ID_RE.exec(logText);
+      if (logMatch?.[0]) return { machineId: logMatch[0], isVmm: true };
+    }
   }
 
   // Fallback for pre-warmed or obfuscated cmdlines: inspect cgroup path
   const cgroup = await readFile(path.join(pidDir, "cgroup"), "utf8").catch(() => "");
   const cgMatch = MACHINE_ID_RE.exec(cgroup);
-  return cgMatch?.[0];
+  if (cgMatch?.[0]) return { machineId: cgMatch[0], isVmm: true };
+
+  return {
+    isVmm: true,
+    vmmFallbackId: vmmHex ? `vmm_${vmmHex}` : `vmm_pid_${pid}`,
+  };
 }
 
 /**
@@ -114,10 +172,12 @@ export async function collectHostTelemetry(
   workerName: string,
   procRoot = "/proc",
 ): Promise<HostMemorySample> {
-  const meminfoRaw = await readFile(path.join(procRoot, "meminfo"), "utf8").catch(() => "");
+  const [meminfoRaw, kernelStats, entries] = await Promise.all([
+    readFile(path.join(procRoot, "meminfo"), "utf8").catch(() => ""),
+    procRoot === "/proc" ? readVirtaxKernelStats() : Promise.resolve(undefined),
+    readdir(procRoot, { withFileTypes: true }).catch(() => []),
+  ]);
   const meminfo = parseMeminfo(meminfoRaw);
-
-  const entries = await readdir(procRoot, { withFileTypes: true }).catch(() => []);
   const machines: Record<string, VmmProcessMemory> = {};
 
   for (const entry of entries) {
@@ -126,13 +186,19 @@ export async function collectHostTelemetry(
     const pidDir = path.join(procRoot, entry.name);
 
     const cmdline = await readFile(path.join(pidDir, "cmdline"), "utf8").catch(() => "");
-    const machineId = await resolveVmmMachineId(pidDir, cmdline);
-    if (!machineId) continue;
+    const identity = await resolveVmmIdentity(pid, pidDir, cmdline);
+    if (!identity.isVmm) continue;
 
     const smapsRaw = await readFile(path.join(pidDir, "smaps_rollup"), "utf8").catch(() => "");
     if (!smapsRaw) continue;
 
     const parsed = parseSmapsRollup(smapsRaw);
+    // Ignore idle spare VMM processes (~7 MiB RSS) when no machine ID is bound yet
+    const machineId =
+      identity.machineId ??
+      (parsed.rssBytes >= ACTIVE_VMM_MIN_RSS_BYTES ? identity.vmmFallbackId : undefined);
+    if (!machineId) continue;
+
     machines[machineId] = {
       pid,
       machineId,
@@ -163,6 +229,7 @@ export async function collectHostTelemetry(
     cowSavingsBytes,
     cowRatio,
     machines,
+    kernelStats,
   };
 }
 
@@ -189,6 +256,15 @@ export function formatPrometheusMetrics(sample: HostMemorySample): string {
     "# HELP vxpack_machine_private_dirty_bytes Private dirty pages per microVM",
     "# TYPE vxpack_machine_private_dirty_bytes gauge",
   ];
+
+  if (sample.kernelStats) {
+    lines.push(
+      `vxpack_kernel_in_memory_bytes{worker="${sample.workerName}"} ${sample.kernelStats.inMemoryBytes ?? 0}`,
+      `vxpack_kernel_put_away_bytes{worker="${sample.workerName}"} ${sample.kernelStats.putAwayBytes ?? 0}`,
+      `vxpack_kernel_memory_layers{worker="${sample.workerName}"} ${sample.kernelStats.layers ?? 0}`,
+      `vxpack_kernel_memory_regions{worker="${sample.workerName}"} ${sample.kernelStats.regions ?? 0}`,
+    );
+  }
 
   for (const m of Object.values(sample.machines)) {
     lines.push(

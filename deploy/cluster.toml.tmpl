@@ -1,11 +1,12 @@
-# Virtax 2-Node Cluster Template for vx-pack Hackathon Demo
-# Fill NODE1_IP / NODE2_IP (and SHARED_NVME_* or GCS/S3 pool), then run ./deploy/setup-cluster.sh
+# Virtax 2-Node Cluster Template for vx-pack
+# Fill NODE1_IP / NODE2_IP (and SHARED_NVME_* or S3 pool), then run ./deploy/setup-cluster.sh
 
 [release]
 url = "https://storage.googleapis.com/virtax-releases"
 version = "latest"
 
 [cluster]
+addresses = "10.200.0.0/16"
 name_servers = ["1.1.1.1", "8.8.8.8"]
 move_still = 0.05
 move_still_at_most = 1
@@ -37,7 +38,18 @@ put_away = { file = "/var/lib/virtax/put-away", size = "32GiB" }
 [cluster.worker.storage]
 local = "/var/lib/virtax/storage"
 
-# Replace with your NVMe-oF TCP target or S3/GCS shared pool for 2-worker live migration:
+# Option A: S3 shared storage pool for 2-worker live migration (verified on Virtax 0.1.21).
+# Note: Virtax hands 64 GiB pool stretches to each worker, so size must be >= 128GiB for 2 workers.
+# [cluster.worker.storage.pools.data]
+# store = "s3"
+# endpoint = "https://s3.virtax.internal:9000"
+# bucket = "virtax-pool"
+# prefix = "cluster/data"
+# region = "us-east-1"
+# size = "512GiB"
+# key = { id = "virtaxadmin", secret = "__S3_SECRET__" }
+
+# Option B: NVMe-oF TCP target for 2-worker live migration:
 # [cluster.worker.storage.target]
 # subsystem = "nqn.2026-12.boxd:virtax-pool"
 # addresses = ["__NVME_TARGET_IP__"]

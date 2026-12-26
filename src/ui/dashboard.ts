@@ -270,6 +270,8 @@ const HTML_DASHBOARD = `<!doctype html>
       const totalPss = Object.values(snap.agentTelemetry || {}).reduce((s, a) => s + a.totalVmmPssBytes, 0);
       const totalRss = Object.values(snap.agentTelemetry || {}).reduce((s, a) => s + a.totalVmmRssBytes, 0);
       const ratio = totalPss > 0 ? (totalRss / totalPss).toFixed(2) + "x" : "1.00x";
+      const totalKernelInMem = Object.values(snap.agentTelemetry || {}).reduce((s, a) => s + ((a.kernelStats && a.kernelStats.inMemoryBytes) || 0), 0);
+      const totalKernelLayers = Object.values(snap.agentTelemetry || {}).reduce((s, a) => s + ((a.kernelStats && a.kernelStats.layers) || 0), 0);
 
       if (ramHistory.length === 0 || ramHistory[ramHistory.length - 1].ram !== totalInUse) {
         ramHistory.push({ ram: totalInUse, ts: Date.now() });
@@ -287,10 +289,14 @@ const HTML_DASHBOARD = `<!doctype html>
       }
       const fragmentedPoints = Object.values(pointWorkers).filter((s) => s.size > 1).length;
 
+      const cowKpi = (totalCowSaved === 0 && totalKernelInMem > 0)
+        ? ["Kernel CoW Memory", fmtGiB(totalKernelInMem), totalKernelLayers + " CoW layers" + (rep && rep.plan && rep.plan.before ? " · " + rep.plan.before.cowSharingRatio + "x sharing" : ""), "good"]
+        : ["CoW RAM Saved", fmtGiB(totalCowSaved), "Sharing ratio (RSS/PSS): " + ratio, "good"];
+
       document.getElementById("kpis").innerHTML = [
         ["Physical RAM Used", fmtGiB(totalInUse), "of " + fmtGiB(totalMem) + " cluster RAM", ""],
         ["Swap / PutAway", fmtGiB(totalSwap), totalSwap === 0 ? "Zero host swap pressure" : "Memory paged to disk!", totalSwap === 0 ? "good" : "bad"],
-        ["CoW RAM Saved", fmtGiB(totalCowSaved), "Sharing ratio (RSS/PSS): " + ratio, "good"],
+        cowKpi,
         ["Fragmented Points", String(fragmentedPoints), fragmentedPoints === 0 ? "100% Point-colocated" : "Duplicate base RAM across nodes", fragmentedPoints === 0 ? "good" : "warn"],
         ["Last Reconcile", rep ? (rep.movesSucceeded + "/" + rep.movesAttempted + " moved") : "pending", rep && rep.heldStillSamplesMs.length ? ("Avg heldStill: " + Math.round(rep.heldStillSamplesMs.reduce((a,b)=>a+b,0)/rep.heldStillSamplesMs.length) + "ms") : "Awaiting moves", ""],
       ].map(([l, v, s, c]) =>
@@ -306,7 +312,7 @@ const HTML_DASHBOARD = `<!doctype html>
           '<div class="worker-head">' +
             '<strong>' + w.name + ' <span class="pill">' + w.architecture + ' · ' + vms.length + ' VMs</span></strong>' +
             '<span style="font-size:12px">' + fmtGiB(w.memoryInUseBytes) + ' / ' + fmtGiB(w.memoryTotalBytes) + ' (' + pct.toFixed(1) + '%)' +
-            (telem ? ' · CoW ' + telem.cowRatio + 'x' : '') + '</span>' +
+            (telem && telem.kernelStats ? ' · Kernel ' + fmtGiB(telem.kernelStats.inMemoryBytes) + ' (' + telem.kernelStats.layers + ' layers)' : (telem ? ' · CoW ' + telem.cowRatio + 'x' : '')) + '</span>' +
           '</div>' +
           '<div class="bar-bg"><div class="bar-inuse" style="width:' + pct.toFixed(1) + '%"></div><div class="bar-swap" style="width:' + swapPct.toFixed(1) + '%"></div></div>' +
           '<div class="vms">' + vms.map((m) => {

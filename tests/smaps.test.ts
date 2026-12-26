@@ -88,15 +88,35 @@ test("collectHostTelemetry scans procfs fixture and computes CoW savings & Prome
     await mkdir(path.join(tmpProc, "999"));
     await writeFile(path.join(tmpProc, "999", "cmdline"), "/usr/bin/python3\0app.py\0");
 
+    // Idle spare virtax-vmm (<32 MiB RSS, no mch_*) should be ignored; active fallback (>32 MiB) included
+    await mkdir(path.join(tmpProc, "201"));
+    await writeFile(
+      path.join(tmpProc, "201", "cmdline"),
+      "/usr/local/bin/virtax-vmm\0--orders\0/run/virtax/vmm/vmm.spare01.sock\0",
+    );
+    await writeFile(path.join(tmpProc, "201", "smaps_rollup"), "Rss: 7360 kB\nPss: 4000 kB\n");
+
+    await mkdir(path.join(tmpProc, "202"));
+    await writeFile(
+      path.join(tmpProc, "202", "cmdline"),
+      "/usr/local/bin/virtax-vmm\0--orders\0/run/virtax/vmm/vmm.active02.sock\0",
+    );
+    await writeFile(
+      path.join(tmpProc, "202", "smaps_rollup"),
+      "Rss: 262144 kB\nPss: 131072 kB\nShared_Clean: 200000 kB\nPrivate_Dirty: 62144 kB\n",
+    );
+
     const sample = await collectHostTelemetry("worker-1", tmpProc);
-    assert.equal(Object.keys(sample.machines).length, 2);
-    assert.equal(sample.totalVmmRssBytes, 2_400_000 * 1024);
-    assert.equal(sample.totalVmmPssBytes, 1_400_000 * 1024);
-    assert.equal(sample.cowSavingsBytes, 1_000_000 * 1024);
+    assert.equal(Object.keys(sample.machines).length, 3);
+    assert.ok(sample.machines["vmm_active02"]);
+    assert.equal(sample.machines["vmm_spare01"], undefined);
+    assert.equal(sample.totalVmmRssBytes, (2_400_000 + 262_144) * 1024);
+    assert.equal(sample.totalVmmPssBytes, (1_400_000 + 131_072) * 1024);
+    assert.equal(sample.cowSavingsBytes, (1_000_000 + 131_072) * 1024);
     assert.ok(sample.cowRatio > 1.7);
 
     const prom = formatPrometheusMetrics(sample);
-    assert.match(prom, /vxpack_worker_cow_savings_bytes\{worker="worker-1"\} 1024000000/);
+    assert.match(prom, /vxpack_worker_cow_savings_bytes\{worker="worker-1"\} 1158217728/);
     assert.match(prom, /vxpack_machine_private_dirty_bytes\{worker="worker-1",machine="mch_alpha01"\}/);
   } finally {
     await rm(tmpProc, { recursive: true, force: true });

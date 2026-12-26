@@ -1,0 +1,165 @@
+{
+  "benchmark": {
+    "timestamp": "2026-12-26T13:36:42.515Z",
+    "mode": "live",
+    "machinesCount": 12,
+    "workersCount": 2,
+    "before": {
+      "workerCount": 2,
+      "runningMachineCount": 12,
+      "totalPhysicalMemoryBytes": 33585897472,
+      "totalMemoryInUseBytes": 11394785280,
+      "totalMemoryPutAwayBytes": 0,
+      "totalDuplicatedBaseBytes": 2657511015,
+      "fragmentationScore": 1,
+      "estimatedCowSavingsBytes": 3100729344,
+      "cowSharingRatio": 1.27,
+      "perWorker": {
+        "worker-1": {
+          "memoryInUseBytes": 7482277888,
+          "memoryTotalBytes": 16792948736,
+          "utilization": 0.4455606936951945,
+          "memoryPutAwayBytes": 0,
+          "memoryGivenBytes": 9663676416,
+          "machineCount": 6,
+          "distinctPoints": 3,
+          "pointCounts": {
+            "pnt_be69c19b1d5112e02f45": 2,
+            "pnt_83c5f51be44c9f3d5d72": 2,
+            "pnt_0ad1e995c6749350ae2c": 2
+          }
+        },
+        "worker-2": {
+          "memoryInUseBytes": 3912507392,
+          "memoryTotalBytes": 16792948736,
+          "utilization": 0.23298513283807837,
+          "memoryPutAwayBytes": 0,
+          "memoryGivenBytes": 9663676416,
+          "machineCount": 6,
+          "distinctPoints": 3,
+          "pointCounts": {
+            "pnt_be69c19b1d5112e02f45": 2,
+            "pnt_83c5f51be44c9f3d5d72": 2,
+            "pnt_0ad1e995c6749350ae2c": 2
+          }
+        }
+      }
+    },
+    "after": {
+      "workerCount": 2,
+      "runningMachineCount": 12,
+      "totalPhysicalMemoryBytes": 33585897472,
+      "totalMemoryInUseBytes": 11292504064,
+      "totalMemoryPutAwayBytes": 0,
+      "totalDuplicatedBaseBytes": 0,
+      "fragmentationScore": 0,
+      "estimatedCowSavingsBytes": 3203010560,
+      "cowSharingRatio": 1.28,
+      "perWorker": {
+        "worker-1": {
+          "memoryInUseBytes": 5940465664,
+          "memoryTotalBytes": 16792948736,
+          "utilization": 0.35374762094432444,
+          "memoryPutAwayBytes": 0,
+          "memoryGivenBytes": 6442450944,
+          "machineCount": 4,
+          "distinctPoints": 1,
+          "pointCounts": {
+            "pnt_0ad1e995c6749350ae2c": 4
+          }
+        },
+        "worker-2": {
+          "memoryInUseBytes": 5352038400,
+          "memoryTotalBytes": 16792948736,
+          "utilization": 0.31870748158282236,
+          "memoryPutAwayBytes": 0,
+          "memoryGivenBytes": 12884901888,
+          "machineCount": 8,
+          "distinctPoints": 2,
+          "pointCounts": {
+            "pnt_be69c19b1d5112e02f45": 4,
+            "pnt_83c5f51be44c9f3d5d72": 4
+          }
+        }
+      }
+    },
+    "ramReclaimedBytes": 102281216,
+    "ramReclaimedPct": 0.9,
+    "swapReclaimedBytes": 0,
+    "fragmentationReductionPct": 100,
+    "cowRatioBefore": 1.27,
+    "cowRatioAfter": 1.28,
+    "pinsApplied": 3,
+    "movesAttempted": 6,
+    "movesSucceeded": 6,
+    "movesFailed": 0,
+    "heldStillP50Ms": 0,
+    "heldStillP95Ms": 0,
+    "totalDurationMs": 17885
+  },
+  "probe": {
+    "requestsSent": 63,
+    "requestsOk": 63,
+    "droppedRequests": 0,
+    "p95LatencyMs": 120.2
+  },
+  "createdPoints": [
+    "pnt_be69c19b1d5112e02f45",
+    "pnt_83c5f51be44c9f3d5d72",
+    "pnt_0ad1e995c6749350ae2c"
+  ],
+  "createdMachines": [
+    "mch_12d1f7520b2d23af83b9",
+    "mch_08a8d7a759dd99101de4",
+    "mch_872bae6312adef466173",
+    "mch_8d43df67c79e38cc2118",
+    "mch_1a28d71278b2ec18e063",
+    "mch_2ce6dd22b77b57c66fb2",
+    "mch_e4671f3d3715a3ea8bcb",
+    "mch_4a8438ea0c98f979e22d",
+    "mch_fd01c769638f81016eb1",
+    "mch_7beadcaf1e210a7a4ab8",
+    "mch_81ca953aff44be9846ff",
+    "mch_40563c14cd120442b67c"
+  ],
+  "kernelBefore": {
+    "worker-1": {
+      "inMemoryBytes": 2914500608,
+      "putAwayBytes": 0,
+      "putAwayRoomBytes": 17179869184,
+      "layers": 9,
+      "regions": 6
+    },
+    "worker-2": {
+      "inMemoryBytes": 2914504704,
+      "putAwayBytes": 0,
+      "putAwayRoomBytes": 17179869184,
+      "layers": 9,
+      "regions": 6
+    }
+  },
+  "kernelAfter": {
+    "worker-1": {
+      "inMemoryBytes": 987897856,
+      "putAwayBytes": 0,
+      "putAwayRoomBytes": 17179869184,
+      "layers": 5,
+      "regions": 4
+    },
+    "worker-2": {
+      "inMemoryBytes": 1975939072,
+      "putAwayBytes": 0,
+      "putAwayRoomBytes": 17179869184,
+      "layers": 10,
+      "regions": 8
+    }
+  },
+  "kernelSummary": {
+    "inMemoryBeforeBytes": 5829005312,
+    "inMemoryAfterBytes": 2963836928,
+    "reclaimedBytes": 2865168384,
+    "reclaimedPct": 49.2,
+    "layersBefore": 18,
+    "layersAfter": 15
+  }
+}

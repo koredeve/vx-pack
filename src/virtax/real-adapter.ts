@@ -71,7 +71,7 @@ export class RealVirtaxAdapter implements ClusterAdapter {
       diskBytes: n.disk ?? 0,
       diskUsedBytes: n.diskUsed ?? 0,
       diskCachedBytes: n.diskCached ?? 0,
-      addresses: [...(n.addresses ?? [])],
+      addresses: [...new Set([n.at, ...(n.addresses ?? [])].filter((v): v is string => Boolean(v)))],
     };
   }
 
@@ -203,50 +203,55 @@ export class RealVirtaxAdapter implements ClusterAdapter {
     const fromWorker = current.on;
     if (fromWorker === toWorker) return { ok: true, heldStillMs: 0 };
 
-    const streamAbort = new AbortController();
-    let observedHeldStill: number | undefined;
-
-    const movePromise = this.client.machine.move(mRef, {
+    await this.client.machine.move(mRef, {
       to: toWorker,
       heldStillAtMost: heldStillAtMostMs,
-      wait: true,
     });
 
-    // Stream progress concurrently; ignore not-moving if move finishes before stream attaches
-    const progressPromise = (async () => {
-      try {
-        for await (const p of this.client.machine.moving(mRef, {
-          signal: streamAbort.signal,
-        })) {
-          if (p.heldStill !== undefined) observedHeldStill = p.heldStill;
-          onProgress?.({
-            timestamp: new Date().toISOString(),
-            machineId,
-            fromWorker: p.from,
-            toWorker: p.to,
-            step: p.step,
-            round: p.round,
-            remainingBytes: p.remaining,
-            heldStillMs: p.heldStill,
-            why: p.why,
-          });
-        }
-      } catch {
-        // Stream ends once move completes or aborts
+    let observedHeldStill: number | undefined;
+    let finalStep: string | undefined;
+    let finalWhy: string | undefined;
+
+    try {
+      for await (const p of this.client.machine.moving(mRef)) {
+        if (typeof p.heldStill === "number") observedHeldStill = p.heldStill;
+        finalStep = p.step;
+        if (p.why) finalWhy = p.why;
+        onProgress?.({
+          timestamp: new Date().toISOString(),
+          machineId,
+          fromWorker: p.from,
+          toWorker: p.to,
+          step: p.step,
+          round: p.round,
+          remainingBytes: p.remaining,
+          heldStillMs: p.heldStill,
+          why: p.why,
+        });
       }
-    })();
-
-    const arrival = await movePromise;
-    streamAbort.abort();
-    await progressPromise;
-
-    if ("arrived" in arrival) {
-      return { ok: true, heldStillMs: observedHeldStill };
+    } catch {
+      // Move may have already finished before moving() attached
     }
-    if ("calledOff" in arrival && "why" in arrival) {
-      return { ok: false, why: String(arrival.why) };
+
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const m = await this.client.machine.get(mRef);
+      if (m.calledOff?.doing === "move") {
+        return { ok: false, why: m.calledOff.why };
+      }
+      if (!m.moving && !m.arriving) {
+        if (m.on === toWorker) {
+          return { ok: true, heldStillMs: observedHeldStill };
+        }
+        return { ok: false, why: finalWhy ?? `machine stayed on ${m.on}` };
+      }
+      await new Promise((r) => setTimeout(r, 250));
     }
-    return { ok: false, why: "machine overtaken by concurrent operation" };
+
+    if (finalStep === "failed") {
+      return { ok: false, why: finalWhy ?? "move failed" };
+    }
+    return { ok: false, why: finalWhy ?? "timed out waiting for machine arrival" };
   }
 
   public async watchEvents(

@@ -100,7 +100,11 @@ function estimatePointBaseBytes(
   for (const sample of Object.values(snapshot.agentTelemetry)) {
     for (const [mchId, proc] of Object.entries(sample.machines)) {
       const machine = snapshot.machines.find((m) => m.id === mchId);
-      if (machine && resolveMachinePointId(machine) === pointId && proc.sharedCleanBytes > 0) {
+      if (
+        machine &&
+        resolveMachinePointId(machine) === pointId &&
+        proc.sharedCleanBytes >= 64 * 1024 * 1024
+      ) {
         sharedSamples.push(proc.sharedCleanBytes);
       }
     }

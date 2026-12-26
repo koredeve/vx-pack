@@ -168,7 +168,7 @@ export const DEFAULT_PACK_CONFIG: PackConfig = {
   cooldownMs: 60_000,
   callOffBackoffBaseMs: 30_000,
   callOffBackoffMaxMs: 10 * 60_000,
-  heldStillAtMostMs: 150,
+  heldStillAtMostMs: 1500,
   maxConcurrentMoves: 2,
   defaultPrivateDirtyFraction: 0.2,
   defaultPointBaseFraction: 0.55,

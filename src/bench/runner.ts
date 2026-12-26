@@ -58,6 +58,9 @@ export async function runBenchmark(options: {
   const initialPlan = buildPlacementPlan(initialSnap, config);
 
   const report = await reconciler.reconcileOnce(false);
+  if (mode === "live") {
+    await new Promise((r) => setTimeout(r, 5000));
+  }
   const finalSnap = await adapter.getSnapshot();
   const finalPlan = buildPlacementPlan(finalSnap, config);
   const totalDurationMs = Date.now() - startMs;
