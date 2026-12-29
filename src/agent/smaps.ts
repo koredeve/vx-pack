@@ -77,11 +77,13 @@ const MACHINE_ID_RE = /\bmch_[a-zA-Z0-9]+\b/;
 const VMM_SOCK_RE = /\bvmm\.([a-zA-Z0-9]+)\.(?:sock|log)\b/;
 const ACTIVE_VMM_MIN_RSS_BYTES = 32 * 1024 * 1024;
 
-/**
- * Reads live memory counters directly from `/dev/virtax-control` ioctl (`virtax_host` ABI 2).
- */
-export async function readVirtaxKernelStats(
-  controlDevice = "/dev/virtax-control",
+const KERNEL_STATS_TTL_MS = 1500;
+let kernelStatsCache:
+  | { at: number; device: string; value: Record<string, number> | undefined }
+  | undefined;
+
+async function readVirtaxKernelStatsUncached(
+  controlDevice: string,
 ): Promise<Record<string, number> | undefined> {
   try {
     await access(controlDevice);
@@ -104,6 +106,27 @@ export async function readVirtaxKernelStats(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Reads live memory counters directly from `/dev/virtax-control` ioctl (`virtax_host` ABI 2).
+ * Results are cached briefly so frequent `/metrics` scrapes and `/telemetry` polls do not fork
+ * a python3 helper on every request.
+ */
+export async function readVirtaxKernelStats(
+  controlDevice = "/dev/virtax-control",
+): Promise<Record<string, number> | undefined> {
+  const now = Date.now();
+  if (
+    kernelStatsCache &&
+    kernelStatsCache.device === controlDevice &&
+    now - kernelStatsCache.at < KERNEL_STATS_TTL_MS
+  ) {
+    return kernelStatsCache.value;
+  }
+  const value = await readVirtaxKernelStatsUncached(controlDevice);
+  kernelStatsCache = { at: Date.now(), device: controlDevice, value };
+  return value;
 }
 
 /**

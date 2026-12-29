@@ -2,7 +2,7 @@
   "name": "vx-pack",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "CoW-Memory Affinity Placement, Selective Point Pinning & Live-Migration Defragmentation Engine for Virtax",
+  "description": "CoW-Memory Affinity Placement Advisor, Selective Point Pinning & Live-Migration Defragmenter for Virtax",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -16,7 +16,7 @@
     "cli": "node dist/cli.js"
   },
   "dependencies": {
-    "virtax": "^0.1.21"
+    "virtax": "0.1.21"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

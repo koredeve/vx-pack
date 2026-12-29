@@ -39,7 +39,8 @@ export interface MachineState {
   movingTo?: string;
   arrivingFrom?: string;
   calledOff?: {
-    doing: "move" | "hibernation" | "start";
+    // virtax 0.1.26 added "run" to the called-off kinds; keep the union open to both.
+    doing: "move" | "hibernation" | "start" | "run";
     why: string;
     at: string;
   };

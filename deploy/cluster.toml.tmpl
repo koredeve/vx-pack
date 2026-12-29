@@ -22,12 +22,14 @@ name = "hosts"
 use = "hosts"
 blocks = ["__NODE1_PUBLIC_IP__/32"]
 
-# Deploy vx-pack-agent across every worker as a native Virtax Host Service
-# (build & push image with: docker build -f Dockerfile.agent -t <registry>/vx-pack-agent:latest .)
+# Deploy vx-pack-agent across every worker as a native Virtax Host Service.
+# No prebuilt image is published: build and push your own first with
+#   docker build -f Dockerfile.agent -t <registry>/vx-pack-agent:latest .
+# then uncomment this block and set `image` to that reference.
 # [[cluster.host_services]]
 # name = "vx-pack-agent"
 # at = "10.64.0.10"
-# image = "ghcr.io/koredeve/vx-pack-agent:latest"
+# image = "<registry>/vx-pack-agent:latest"
 # args = ["dist/cli.js", "agent", "--host-service"]
 
 [cluster.worker]

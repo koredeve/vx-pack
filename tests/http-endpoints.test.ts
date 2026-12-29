@@ -62,7 +62,7 @@ test("dashboard HTTP endpoints serve UI, /api/state, /api/place, and /api/reconc
   try {
     const html = await fetch(`http://127.0.0.1:${ui.port}/`).then((r) => r.text());
     assert.match(html, /vx-pack/);
-    assert.match(html, /Proactive Placement Plugin/);
+    assert.match(html, /Placement Advisor/);
 
     const placeRes = await fetch(`http://127.0.0.1:${ui.port}/api/place`, {
       method: "POST",

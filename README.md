@@ -1,10 +1,14 @@
 # `vx-pack` — CoW-Memory Affinity Placement & Live Defragmenter for Virtax
 
 > **Virtax Holiday Hackathon Entry (`Team Kelight`)** · **[Watch Demo Video (MP4)](https://github.com/koredeve/vx-pack/releases/download/v0.5.0/vx-pack-demo.mp4)**
+>
+> **Hackathon scope:** all code in this repository was written during the hackathon window (25–27 December 2026); there is no pre-existing code.
 
 Virtax's kernel module (`virtax_host`) shares identical read-only physical memory pages copy-on-write (CoW) across microVMs forked from the same `Point`.
 
-However, Virtax's stock scheduler ([`cluster/src/apply/place.rs`](https://github.com/boxd-sh/virtax)) places new machines strictly by lowest `memory_given / memory_total` ratio — scattering clones from the same `Point` evenly across workers. Each node then faults its own duplicate copy of the `Point`'s CoW base pages into physical RAM, wasting gigabytes of memory and accelerating host swap (`memoryPutAway`).
+In Virtax `0.1.21`–`0.1.24`, the stock scheduler ([`cluster/src/apply/place.rs`](https://github.com/boxd-sh/virtax)) placed new machines by lowest `memory_given / memory_total` ratio — scattering clones from the same `Point` evenly across workers. Each node then faulted its own duplicate copy of the `Point`'s CoW base pages into physical RAM, wasting gigabytes of memory and accelerating host swap (`memoryPutAway`). This project was built and benchmarked against that behaviour.
+
+> **Upstream status (read this first):** Virtax **`0.1.25`** (released 28 December 2026, one day after this project's last commit) rewrote placement so that *"on a worker that puts no memory away, placement counts a machine's own memory and every layer of memory under it. A layer that several machines there share counts once"*, and `pick()` now prefers workers that hold pinned layers. That is the proactive CoW-affinity placement `vx-pack` proposed, now native in the scheduler. On `0.1.25+` the **defragmenter** still adds value — it migrates already-scattered clones, which the scheduler never moves on its own — alongside the telemetry agent, selective pin orchestration, dashboard and benchmark harness. `vx-pack`'s dependency is pinned to `virtax@0.1.21` for the reproducible benchmark; the adapter type also builds against `0.1.26`.
 
 ```
   Stock Virtax Placement (least memory_given/total)          After vx-pack (CoW-Affinity + Selective Pin)
@@ -30,7 +34,9 @@ Measured on a live 2-worker Virtax `0.1.21` cluster (`worker-1`, `worker-2` on x
 | **Live Migrations & Pins** | — | `6/6` moves ok (`0` failed), `3` pins | `17.9s` wall time |
 | **Zero-Downtime HTTP Tunnel Probe** | — | **`63/63` HTTP 200 OK** | **`0` dropped**, `p95 = 120.2 ms` |
 
-> **Kernel & Measurement Notes:** In the live 2-worker topology, `ctl-0` and the MinIO S3 backing store co-resided on `worker-1`, while `smaps_rollup` only accounts lazy VMA faults — hence `/dev/virtax-control` kernel ioctl stats capture all 15 active CoW memory layers directly, and live migrations complete with `<1 ms` read-only pre-copy switchover.
+> **Kernel & Measurement Notes:** In the live 2-worker topology, `ctl-0` and the MinIO S3 backing store co-resided on `worker-1`, while `smaps_rollup` only accounts lazy VMA faults — hence `/dev/virtax-control` kernel ioctl stats capture all active CoW memory layers directly, and live migrations complete with `<1 ms` read-only pre-copy switchover.
+>
+> **Why the headline is `-49.2%` while `memoryInUse` barely moves:** the worker-reported `memoryInUse` in the raw JSON changes only `11.39 → 11.29 GB` (`-0.9%`), and the JSON's *modelled* `cowSharingRatio` stays flat (`1.27 → 1.28`). Those modelled fields estimate point base sizes from heuristics, not kernel counters. The direct kernel measurement — `/dev/virtax-control` `in_memory` across both workers, `5,829,005,312 B → 2,963,836,928 B` — is the figure that reflects the duplicate CoW layers actually freed when the fragments were consolidated. The `smaps_rollup` `2.01×` RSS/PSS is a third, independent view on the live workers.
 
 ---
 
@@ -42,7 +48,7 @@ Measured on a live 2-worker Virtax `0.1.21` cluster (`worker-1`, `worker-2` on x
 ### 2. Consolidated After State (100% Point-Colocated, `-49.2%` Kernel CoW RAM, `2.01x` Sharing)
 ![Consolidated Live Cluster](assets/live-dashboard-consolidated.png)
 
-### 3. Proactive CoW-Affinity Placement Plugin (`POST /api/place` & `vx-pack place`)
+### 3. Proactive CoW-Affinity Placement Advisor (`POST /api/place` & `vx-pack place`)
 ![Proactive CoW Placement](assets/live-dashboard-place.png)
 
 ---
@@ -57,8 +63,9 @@ Measured on a live 2-worker Virtax `0.1.21` cluster (`worker-1`, `worker-2` on x
    - **Stage A (Pressure & Swap Evacuation):** Prioritizes moving VMs off any worker with `memoryPutAway > 0` or utilization above `highWatermark` (`80%`), preferring destinations that already hold siblings from the same `Point`.
    - **Stage B (Bidirectional CoW Consolidation):** Selects high-density home workers for fragmented `Point`s and orchestrates bounded-concurrency live migrations (`client.machine.move({ to, heldStillAtMost })`) with exponential backoff on called-off moves while strictly enforcing architecture, membership, overcommit, and headroom guards.
    - **Stage C (Selective `point.pin()`):** Pins consolidated `Point`s exclusively onto their home workers so Virtax's native placement keeps subsequent clones CoW-colocated without cold S3/NVMe pulls.
-3. **Proactive Placement Engine (`src/solver/placer.ts`, `vx-pack place`, `POST /api/place`):**
+3. **Proactive Placement Advisor (`src/solver/placer.ts`, `vx-pack place`, `POST /api/place`):**
    - Scores candidate workers for new clones by CoW warm-page hit, selective pin affinity, swap avoidance, and memory headroom, plus a drop-in `createPackedMachine()` TypeScript SDK helper.
+   - **It is an advisor, not a scheduler hook:** Virtax has no placement-plugin API, so `vx-pack` runs as an out-of-process service and callers pass its recommended worker via `on:` when creating/forking through the SDK. (Virtax `0.1.25+` now performs layer-aware placement natively — see *Upstream status* at the top.)
 4. **Live Workload & Zero-Downtime Tunnel Verifier (`src/bench/workload.ts`):**
    - Creates warm-RAM OCI templates, captures `Points`, spawns scattered clones (intentionally without `on:` to trigger stock Virtax scattering), synchronously faults read-only pages via `/warm`, and continuously sends HTTP probes over `client.machine.tunnel()` throughout live consolidation.
 5. **Real-Time SSE Heatmap & Grafana Dashboard (`src/ui/dashboard.ts`, `deploy/grafana-vx-pack.json`):**
@@ -73,7 +80,7 @@ Measured on a live 2-worker Virtax `0.1.21` cluster (`worker-1`, `worker-2` on x
 - TypeScript build + unit/integration test suite (no cluster required):
 
 ```bash
-npm install
+npm ci                 # installs the pinned virtax@0.1.21 from package-lock.json
 npm run build
 npm test
 ```
@@ -113,11 +120,33 @@ node dist/cli.js daemon --port 8090
 
 ---
 
+## Demo Video: Live vs Simulator
+
+The 2:45 demo video jumps between three things, and it is worth being explicit about which is which:
+
+- **Live benchmark evidence** — the terminal shows the real 2-worker Virtax `0.1.21` transcript (`benchmarks/live-cluster-transcript.txt`). The three screenshots under `assets/live-dashboard-*.png` are also from that live 12-machine cluster (captured `2026-12-26T13:39:48Z`).
+- **Simulator dashboard segment** — the wider dashboard views in the recording (48 machines named `agent-sandbox-node24-*`, `postgres-17-warm-pool-*`, `burst-e1-*`, shown with the *Dry-Run Plan* button) come from the built-in `--sim` workload, not the live cluster.
+- **Tests** — `npm test` (15/15) running locally.
+
+For a live run against a real cluster, use the commands under *Run Against a Live Multi-Worker Virtax Cluster*.
+
+---
+
+## Operational Notes & Caveats
+
+- **Security:** neither the host agent (`:9108`, `/telemetry`, `/metrics`, `/self`) nor the dashboard (`:8090`) has authentication. The dashboard binds to `127.0.0.1` by default and rejects cross-origin POSTs, but `POST /api/reconcile` executes live machine moves. Run both on a trusted network / behind an authenticating proxy and never expose them to the public internet.
+- **Agent telemetry cost:** `/dev/virtax-control` is read through a short-lived `python3` `fcntl.ioctl` helper (matching Virtax kernel ABI 2, command 12, 40-byte `Held` struct). Kernel stats are cached for 1.5 s so `/metrics` scrapes do not fork per request. The `Dockerfile.agent` image installs `python3`.
+- **Deploy template:** `deploy/cluster.toml.tmpl` has the host-service block commented out and uses a placeholder image name (`ghcr.io/koredeve/vx-pack-agent:latest`), which is **not published**. Build it yourself with `docker build -f Dockerfile.agent -t <your-registry>/vx-pack-agent:latest .` before enabling the block, and install `virtax-install` to use `setup-cluster.sh`.
+- **Cluster compatibility:** the live benchmark ran on `virtax@0.1.21` (kernel ABI 2, rules 5–10). `package.json` pins `virtax@0.1.21` exactly. The TypeScript adapter compiles against `0.1.26` as well (the `calledOff.doing` union accepts `"run"`), though the live workload has not been re-run on `0.1.25+`.
+- **Simulator labels:** CLI output prefixed with `--sim` is the deterministic simulator; only commands without `--sim` and with `VIRTAX_API`/`VIRTAX_API_KEY` set talk to a real cluster.
+
+---
+
 ## Project Layout
 
 - `src/agent/` — Linux host telemetry agent (`/dev/virtax-control` ioctl + `/proc/<pid>/smaps_rollup` + Prometheus `/metrics` + `hostServiceRuntime`)
 - `src/solver/` — Two-stage CoW defragmenter (`optimizer.ts`) and proactive clone placer (`placer.ts`)
-- `src/virtax/` — Live `virtax@^0.1.21` SDK adapter (`real-adapter.ts`) and multi-node simulator (`simulator.ts`)
+- `src/virtax/` — Live `virtax@0.1.21` SDK adapter (`real-adapter.ts`) and multi-node simulator (`simulator.ts`)
 - `src/daemon/` — Event-driven reconciler (`reconciler.ts`) with exponential backoff
 - `src/ui/` — Real-time SSE web dashboard (`dashboard.ts`)
 - `src/bench/` — Reproducible simulator (`runner.ts`) and live cluster warmup + zero-drop probe harness (`workload.ts`)

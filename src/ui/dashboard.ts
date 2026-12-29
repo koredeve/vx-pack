@@ -192,7 +192,7 @@ const HTML_DASHBOARD = `<!doctype html>
       <h3 style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">LIVE MIGRATION & PINNING STREAM</h3>
       <div class="log" id="log"></div>
       <div class="place-box">
-        <div class="kpi-label" style="margin-bottom:8px">Proactive Placement Plugin (POST /api/place)</div>
+        <div class="kpi-label" style="margin-bottom:8px">Placement Advisor (POST /api/place)</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
           <select id="place-point"></select>
           <button class="secondary" onclick="testPlace()">Simulate New Clone</button>
